@@ -120,4 +120,9 @@ tasks.named<BootJar>("bootJar") {
 }
 tasks.named<Jar>("jar") {
     enabled = true
+}
+
+// 메인 클래스 지정
+springBoot {
+    mainClass.set("com.example.krihs.DataMigrationApplication")
 } 

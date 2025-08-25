@@ -77,24 +77,42 @@ public class DataSyncService {
                 
                 log.info("배치 {}/{} 처리 중... (문서 {}~{})", currentBatch, totalBatches, i + 1, endIndex);
                 
-                // 배치 인덱싱
-                String url = String.format("%s://%s:%d/%s/_bulk?pipeline=nlp-bge-pipeline", protocol, host, port, indexName);
+                // 배치 인덱싱 (파이프라인 사용)
+                String url = String.format("%s://%s:%d/%s/_bulk?pipeline=data-resource-pipeline", protocol, host, port, indexName);
                 
                 // Bulk 요청 본문 생성
                 StringBuilder bulkBody = new StringBuilder();
                 for (IndexResource resource : batch) {
-                    // 메타데이터 라인 (URL에 파이프라인 지정됨)
-                    bulkBody.append("{\"index\":{\"_id\":\"").append(resource.getResourceSeq()).append("\"}}\n");
+                    // 메타데이터 라인
+                    bulkBody.append("{\"index\":{\"_id\":\"").append(resource.getId()).append("\"}}\n");
                     
                     // 문서 데이터 라인
                     ObjectNode documentData = objectMapper.createObjectNode();
-                    documentData.put("resource_seq", resource.getResourceSeq());
+                    documentData.put("id", resource.getId());
                     documentData.put("title", resource.getTitle());
                     documentData.put("description", resource.getDescription());
+                    documentData.put("publisher_name", resource.getPublisherName());
+                    documentData.put("category_name", resource.getCategoryName());
+                    documentData.put("type", resource.getType());
                     documentData.put("keyword", resource.getKeyword());
-                    documentData.put("landing_page", resource.getLandingPage());
-                    documentData.put("concept_seq", resource.getConceptSeq());
-                    documentData.put("concept_name", resource.getConceptName());
+                    
+                    // 날짜 필드
+                    if (resource.getIssued() != null) {
+                        documentData.put("issued", resource.getIssued().toString());
+                    }
+                    if (resource.getModified() != null) {
+                        documentData.put("modified", resource.getModified().toString());
+                    }
+                    
+                    documentData.put("data_format", resource.getDataFormat());
+                    documentData.put("period_unit", resource.getPeriodUnit());
+                    documentData.put("period_value", resource.getPeriodValue());
+                    documentData.put("download_count", resource.getDownloadCount());
+                    documentData.put("like_count", resource.getLikeCount());
+                    documentData.put("total_file_size", resource.getTotalFileSize());
+                    documentData.put("view_count", resource.getViewCount());
+                    // combined_text와 combined_embedding은 파이프라인에서 생성됨
+                    
                     bulkBody.append(documentData.toString()).append("\n");
                 }
 
@@ -216,14 +234,28 @@ public class DataSyncService {
     }
     
     private String buildResourceWithKeywordsQuery() {
-        return "SELECT DISTINCT r.resource_seq, r.title, r.description, r.landing_page, " +
-               "COALESCE(r.concept_seq, '') as concept_seq, " +
-               "COALESCE(r.concept_name, '') as concept_name, " +
-               "COALESCE(STRING_AGG(k.keyword, ', '), '') as keyword " +
+        return "SELECT DISTINCT " +
+               "CAST(r.resource_seq AS VARCHAR) as id, " +
+               "r.title, " +
+               "r.description, " +
+               "COALESCE(r.publisher_name, '') as publisher_name, " +
+               "COALESCE(r.category_name, '') as category_name, " +
+               "COALESCE(r.type, '') as type, " +
+               "COALESCE(STRING_AGG(k.keyword, ', '), '') as keyword, " +
+               "r.issued, " +
+               "r.modified, " +
+               "COALESCE(r.data_format, '') as data_format, " +
+               "COALESCE(r.period_unit, '') as period_unit, " +
+               "COALESCE(r.period_value, 0) as period_value, " +
+               "COALESCE(r.download_count, 0) as download_count, " +
+               "COALESCE(r.like_count, 0) as like_count, " +
+               "COALESCE(r.total_file_size, 0) as total_file_size, " +
+               "COALESCE(r.view_count, 0) as view_count " +
                "FROM tb_mt_resource r " +
                "LEFT JOIN tb_mt_keyword_map km ON r.resource_seq = km.resource_seq " +
                "LEFT JOIN tb_mt_keyword k ON km.keyword_seq = k.keyword_seq " +
-               "GROUP BY r.resource_seq, r.title, r.description, r.landing_page, r.concept_seq, r.concept_name";
+               "GROUP BY r.resource_seq, r.title, r.description, r.publisher_name, r.category_name, r.type, " +
+               "r.issued, r.modified, r.data_format, r.period_unit, r.period_value, r.download_count, r.like_count, r.total_file_size, r.view_count";
     }
 
     private boolean indexExists() {
@@ -248,43 +280,41 @@ public class DataSyncService {
             String mappingJson =
                 "{\n" +
                 "  \"settings\": {\n" +
-                "    \"index.knn\": true,\n" +
-                "    \"default_pipeline\": \"nlp-bge-pipeline\",\n" +
-                "    \"index.refresh_interval\": \"1s\",\n" +
-                "    \"index.number_of_replicas\": \"1\",\n" +
-                "    \"analysis\": {\n" +
-                "      \"analyzer\": {\n" +
-                "        \"ko_nori\": {\n" +
-                "          \"type\": \"custom\",\n" +
-                "          \"tokenizer\": \"nori_tokenizer\",\n" +
-                "          \"filter\": [\"lowercase\"]\n" +
-                "        }\n" +
-                "      }\n" +
+                "    \"index\": {\n" +
+                "      \"knn\": true,\n" +
+                "      \"knn.algo_param.ef_search\": 100,\n" +
+                "      \"number_of_shards\": 1,\n" +
+                "      \"number_of_replicas\": 1\n" +
                 "    }\n" +
                 "  },\n" +
                 "  \"mappings\": {\n" +
                 "    \"properties\": {\n" +
+                "      \"id\": {\"type\": \"keyword\"},\n" +
+                "      \"title\": {\"type\": \"text\", \"analyzer\": \"standard\"},\n" +
+                "      \"description\": {\"type\": \"text\", \"analyzer\": \"standard\"},\n" +
+                "      \"publisher_name\": {\"type\": \"keyword\"},\n" +
+                "      \"category_name\": {\"type\": \"keyword\"},\n" +
+                "      \"type\": {\"type\": \"keyword\"},\n" +
+                "      \"keyword\": {\"type\": \"text\", \"analyzer\": \"standard\"},\n" +
+                "      \"issued\": {\"type\": \"date\"},\n" +
+                "      \"modified\": {\"type\": \"date\"},\n" +
+                "      \"data_format\": {\"type\": \"keyword\"},\n" +
+                "      \"period_unit\": {\"type\": \"keyword\"},\n" +
+                "      \"period_value\": {\"type\": \"integer\"},\n" +
+                "      \"download_count\": {\"type\": \"long\"},\n" +
+                "      \"like_count\": {\"type\": \"long\"},\n" +
+                "      \"total_file_size\": {\"type\": \"long\"},\n" +
+                "      \"view_count\": {\"type\": \"integer\"},\n" +
+                "      \"combined_text\": {\"type\": \"text\"},\n" +
                 "      \"combined_embedding\": {\n" +
                 "        \"type\": \"knn_vector\",\n" +
                 "        \"dimension\": 1024,\n" +
                 "        \"method\": {\n" +
                 "          \"name\": \"hnsw\",\n" +
-                "          \"engine\": \"lucene\",\n" +
                 "          \"space_type\": \"cosinesimil\",\n" +
-                "          \"parameters\": { \"m\": 16, \"ef_construction\": 128 }\n" +
+                "          \"engine\": \"lucene\"\n" +
                 "        }\n" +
-                "      },\n" +
-                "      \"resource_seq\": { \"type\": \"keyword\" },\n" +
-                "      \"title\": {\n" +
-                "        \"type\": \"text\",\n" +
-                "        \"analyzer\": \"ko_nori\",\n" +
-                "        \"fields\": { \"raw\": { \"type\": \"keyword\", \"ignore_above\": 256 } }\n" +
-                "      },\n" +
-                "      \"description\": { \"type\": \"text\", \"analyzer\": \"ko_nori\" },\n" +
-                "      \"keyword\": { \"type\": \"text\", \"analyzer\": \"ko_nori\" },\n" +
-                "      \"landing_page\": { \"type\": \"keyword\" },\n" +
-                "      \"concept_seq\": { \"type\": \"keyword\" },\n" +
-                "      \"concept_name\": { \"type\": \"keyword\" }\n" +
+                "      }\n" +
                 "    }\n" +
                 "  }\n" +
                 "}";

@@ -87,7 +87,7 @@ public class OpenSearchService {
             case "text": {
                 ObjectNode mm = objectMapper.createObjectNode();
                 mm.put("query", searchText);
-                mm.putArray("fields").add("title^2").add("description").add("keyword");
+                mm.putArray("fields").add("title^2").add("description").add("keyword").add("combined_text");
 
                 ObjectNode query = objectMapper.createObjectNode();
                 query.set("multi_match", mm);
@@ -184,7 +184,7 @@ public class OpenSearchService {
 
         for (RrfEntry e : map.values()) {
             double s = 0.0;
-            if (e.rankText != null) s += 1.0 / (c + e.rankText);
+            if (e.rankText != null) s += 1.5 / (c + e.rankText);
             if (e.rankKnn  != null) s += 1.0 / (c + e.rankKnn);
             e.fused = s;
         }
@@ -216,7 +216,7 @@ public class OpenSearchService {
         body.put("track_total_hits", true);
 
         ArrayNode source = objectMapper.createArrayNode();
-        source.add("title").add("description").add("resource_seq").add("landing_page").add("concept_name").add("keyword");
+        source.add("id").add("title").add("description").add("publisher_name").add("category_name").add("type").add("keyword").add("issued").add("modified").add("data_format").add("period_unit").add("period_value").add("download_count").add("like_count").add("total_file_size").add("view_count").add("combined_text");
         body.set("_source", source);
     }
 

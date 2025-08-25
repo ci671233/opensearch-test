@@ -1,13 +1,20 @@
 spring:
+  autoconfigure:
+      exclude:
+        - org.springframework.boot.autoconfigure.security.servlet.SecurityAutoConfiguration 
   application:
     name: opensearch-test
   
   datasource:
-    url: jdbc:postgresql://192.168.105.205:5432/dhub
-    username: dlhubapp
-    password: "!hello.mobigen"
+    # url: jdbc:postgresql://192.168.105.205:5432/dhub
+    # username: dlhubapp
+    # password: "!hello.mobigen"
+    # driver-class-name: org.postgresql.Driver
+    url: jdbc:postgresql://192.168.105.41:32002/postgres
+    username: postgres
+    password: "biris.manse"
     driver-class-name: org.postgresql.Driver
-  
+
   jpa:
     hibernate:
       ddl-auto: update
@@ -33,10 +40,20 @@ logging:
     org.hibernate.type.descriptor.sql.BasicBinder: TRACE
 
 # OpenSearch 설정
+# opensearch:
+#   host: localhost
+#   port: 9200
+#   protocol: http
+#   username: admin
+#   password: admin
+#   index-name: my-bge-index 
+
+
 opensearch:
   host: localhost
   port: 9200
   protocol: http
   username: admin
   password: admin
-  index-name: my-bge-index 
+  index-name: data_resources
+  pipeline-name: data-resource-pipeline
